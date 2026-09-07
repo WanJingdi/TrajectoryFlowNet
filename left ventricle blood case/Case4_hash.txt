@@ -1,0 +1,28 @@
+Case4 Hash Manifest
+[Fourier Matrices]
+suanli4_B.npz -> B1 (sha256 of numpy array): 86f74286950900a71077c8b6d176abb7cebc081e1bb2c6049ececc68648d4c4e
+suanli4_B.npz -> B2 (sha256 of numpy array): c2dace6c5d66bdf83134d3e68852747aa2ac4486c6f7f4306a9e198102c88b7d
+
+[Training Input Data]
+xyt0_train (sha256 of numpy array): eecb6fe2050f9cbd821c0f6968cf037d4c70bd6c31c12b8eb004abd213259653
+xyuv_train (sha256 of numpy array): c702e403cc70698d200123db7a3de0d8d0c3726fea58788ae47205995049dede
+
+[Model Checkpoints - state_dict tensor bytes SHA-256]
+Case4_net1.pth (state_dict): c9685cb8a7aa56edb0c071d85b2396401094c94572ba49db6a46e55b1685b937
+Case4_net2.pth (state_dict): 09b8e9120bb88be479a5c88acf1a18e104a72b89dab268d62dc2e3acaccbd1d5
+
+[Model Checkpoints - pth file SHA-256]
+Case4_net1.pth (file): 81b980882e651d72f6c793944af45f7e91bba2c6c442988492cd940958a5e06f
+Case4_net2.pth (file): d6acc521f4bc8ad7214e60f1dbfeacd1ff4189f6a60f5b5b94d29407a6bde6c4
+
+[Seeds]
+python_random: 1547
+numpy: 1547
+torch_manual: 1234
+torch_cuda: 1234
+dataloader_generator: 1234
+
+[Network Architecture]
+layers_1: [2000, 40, 40, 40, 40, 2]
+layers_2: [2000, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 2]
+

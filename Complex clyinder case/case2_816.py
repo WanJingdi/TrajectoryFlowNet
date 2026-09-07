@@ -1,9 +1,5 @@
 import os
 import random
-
-###########u_t 不添加到 totalloss 损失函数形式与原始PINNs相同##############
-###########不收敛，每次随机结果不一#############################
-
 import torch
 import torch.nn as nn
 import numpy as np
@@ -22,12 +18,53 @@ from more_itertools import flatten
 from torch.utils.data import Dataset, DataLoader, TensorDataset
 from matplotlib.patches import Polygon
 import sys
+import hashlib
 
-os.environ['CUDA_VISIBLE_DEVICES']='1'
-np.random.seed(1234)
-torch.cuda.manual_seed_all(1234)
-torch.manual_seed(1234)
+os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+torch.use_deterministic_algorithms(True)
+
+# ==================== 文件路径配置 ====================
+SEED = 1234
+DATA_PATH = 'all_particle_data_with_pressure_filtered.npy'   # 训练数据路径
+B2_NPZ_PATH = 'B.npz'                                        # B矩阵数据路径
+B1_NPZ_PATH = 'suanli2B1.npz'                               # B1矩阵数据路径
+CP_FILENAME = "shiyanCP.csv"                                 # CP数据文件路径
+MODEL_NET1_PATH = "Case2_net1_816.pth"                  # 保存的Net1模型路径
+MODEL_NET2_PATH = "Case2_net2_816.pth"                  # 保存的Net2模型路径
+HASH_OUTPUT_PATH = "Case2_hash.txt"                    # 哈希值输出文件路径
+# ====================================================================
+
+os.environ['CUDA_VISIBLE_DEVICES']='0'
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+torch.cuda.manual_seed_all(SEED)
 device = torch.device('cuda')
+
+# ============== 哈希函数 =========================
+def compute_file_sha256(filepath):
+    sha256 = hashlib.sha256()
+    with open(filepath, 'rb') as f:
+        for chunk in iter(lambda: f.read(8192), b''):
+            sha256.update(chunk)
+    return sha256.hexdigest()
+
+
+def compute_array_sha256(arr):
+    """计算numpy数组的SHA-256哈希值（基于原始字节）"""
+    return hashlib.sha256(arr.tobytes()).hexdigest()
+
+
+def compute_state_dict_sha256(state_dict):
+    """对state_dict中所有张量的原始字节做SHA-256（绕过pickle非确定性）"""
+    h = hashlib.sha256()
+    for key in sorted(state_dict.keys()):
+        tensor = state_dict[key]
+        h.update(key.encode('utf-8'))
+        arr = tensor.detach().cpu().contiguous().numpy()
+        h.update(arr.tobytes())
+    return h.hexdigest()
+# ==========================================================
 
 # 自定义第二个神经网络
 class Net1(nn.Module):
@@ -105,10 +142,11 @@ class Nets(nn.Module):
         self.net1 = net1
         self.net2 = net2
 
-    def forward(self, x0, y0, t1, t0, t2, B2):
-        x, y, dt = self.net1(x0, y0, t1, t0)
+    def forward(self, x0, y0, t1, t0, B1, t2, B2):
+        x, y, dt = self.net1(x0, y0, t1, t0, B1)
         psi_p = self.net2(x, y, t2, B2)
         return x, y, dt, psi_p
+
 
 
 class TrajectoryNSNet():
@@ -120,7 +158,6 @@ class TrajectoryNSNet():
         self.net_1 = Net1(layers_1).to(device)
         self.net_2 = Net2(layers_2).to(device)
 
-        self.net_2 = Net2(layers_2).to(device)
         # self.net_1.load_state_dict(torch.load("newsuanli2net1pretrain_12.24.pth"))
         # self.net_2.load_state_dict(torch.load("newsuanli2_elbowwithcylindernet2pretrain_small.pth"))
         # self.lambda_1 = self.lambda_1.requires_grad_(False)
@@ -363,15 +400,67 @@ class TrajectoryNSNet():
 
             self.optimizer.step(closure=self.closure)
         print('End')
-        torch.save(self.net_1.state_dict(), "suanli2DNSnet1_2000.pth")
-        torch.save(self.net_2.state_dict(), "suanli2DNSnet2_2000.pth")
-        # torch.save(self.nets.state_dict(), "elbowwithcylinderallfinal.pth")
+        torch.save(self.net_1.state_dict(), MODEL_NET1_PATH)
+        torch.save(self.net_2.state_dict(), MODEL_NET2_PATH)
+
+        # ========== 计算并保存所有哈希值至 Case2_hash.txt ==========
+        hash_sd_net1 = compute_state_dict_sha256(self.net_1.state_dict())
+        hash_sd_net2 = compute_state_dict_sha256(self.net_2.state_dict())
+
+        hash_file_net1 = compute_file_sha256(MODEL_NET1_PATH)
+        hash_file_net2 = compute_file_sha256(MODEL_NET2_PATH)
+
+        hash_B1 = compute_array_sha256(B_gauss_1_np)
+        hash_B2 = compute_array_sha256(B_gauss_2_np)
+
+        hash_xyt0_train = compute_array_sha256(xyt0_train_np)
+        hash_xyuv_train = compute_array_sha256(xyuv_train_np)
+
+        with open(HASH_OUTPUT_PATH, 'w') as f:
+            f.write("Case2 Hash Manifest\n")
+
+            f.write("[Fourier Matrices]\n")
+            f.write(f"{B1_NPZ_PATH} -> B1 (sha256 of numpy array): {hash_B1}\n")
+            f.write(f"{B2_NPZ_PATH} -> B2 (sha256 of numpy array): {hash_B2}\n\n")
+
+            f.write("[Training Input Data]\n")
+            f.write(f"xyt0_train (sha256 of numpy array): {hash_xyt0_train}\n")
+            f.write(f"xyuv_train (sha256 of numpy array): {hash_xyuv_train}\n\n")
+
+            f.write("[Model Checkpoints - state_dict tensor bytes SHA-256]\n")
+            f.write(f"{MODEL_NET1_PATH} (state_dict): {hash_sd_net1}\n")
+            f.write(f"{MODEL_NET2_PATH} (state_dict): {hash_sd_net2}\n\n")
+
+            f.write("[Model Checkpoints - pth file SHA-256]\n")
+            f.write(f"{MODEL_NET1_PATH} (file): {hash_file_net1}\n")
+            f.write(f"{MODEL_NET2_PATH} (file): {hash_file_net2}\n\n")
+
+            f.write("[Seeds]\n")
+            f.write(f"python_random: {SEED}\n")
+            f.write(f"numpy: {SEED}\n")
+            f.write(f"torch_manual: {SEED}\n")
+            f.write(f"torch_cuda: {SEED}\n")
+            f.write(f"dataloader_generator: {SEED}\n\n")
+
+            f.write("[Network Architecture]\n")
+            f.write(f"layers_1: {layers_1}\n")
+            f.write(f"layers_2: {layers_2}\n\n")
+
+
+        print(f"[Hash] All HASH SAVED {HASH_OUTPUT_PATH}")
+        print(f"[Hash] {MODEL_NET1_PATH} (state_dict): {hash_sd_net1}")
+        print(f"[Hash] {MODEL_NET2_PATH} (state_dict): {hash_sd_net2}")
+        print(f"[Hash] B1: {hash_B1}")
+        print(f"[Hash] B2: {hash_B2}")
+        print(f"[Hash] xyt0_train: {hash_xyt0_train}")
+        print(f"[Hash] xyuv_train: {hash_xyuv_train}")
+        # ===========================================================
 
 
 def addbatch(data_train,data_test,batchsize):
 
     data = TensorDataset(data_train,data_test)
-    data_loader = DataLoader(data, batch_size=batchsize, shuffle=True)#shuffle是是否打乱数据集，可自行设置
+    data_loader = DataLoader(data, batch_size=batchsize, shuffle=True, generator=torch.Generator().manual_seed(SEED))#shuffle是是否打乱数据集，可自行设置
 
     return data_loader
 
@@ -395,17 +484,16 @@ def input_mapping(x, B):
 
 np.set_printoptions(precision=20)
 
-B_data = np.load('B.npz')
-# B_gauss_1 = B_data['B1']
-B1_data = np.load('suanli2B1.npz')
-B_gauss_1 = B1_data['suanli2B1']
-B_gauss_2 = B_data['B2']
-layers_1 = [5000 * 2, 40, 40, 40, 40,40, 40, 40, 40,40, 40, 2]
+B_data = np.load(B2_NPZ_PATH)
+B1_data = np.load(B1_NPZ_PATH)
+B_gauss_1_np = B1_data['suanli2B1']
+B_gauss_2_np = B_data['B2']
+layers_1 = [5000 * 2, 40, 40, 40, 40,40, 40, 40, 40, 40, 40, 2]
 layers_2 = [500 * 2, 60, 60, 60, 60, 60, 60, 2]
 # Load Data
 
 
-train_data = np.load('all_particle_data_with_pressure_filtered.npy')
+train_data = np.load(DATA_PATH)
 
 #print('从fluent导出的训练数据为：')
 # train_data = np.delete(train_data, 4, axis=1)
@@ -576,9 +664,8 @@ v_net = np.array(v_net).flatten()[:, None]
 
 
 
-cp_filename =  "shiyanCP.csv"
 
-cp_Matrix = pd.read_csv(cp_filename, header=3)
+cp_Matrix = pd.read_csv(CP_FILENAME, header=3)
 cp = np.array(cp_Matrix)
 
 #print('从fluent导出的训练数据为：')
@@ -665,10 +752,10 @@ for i in range(multiple - 1):
 
 
 
-xyt0_train = np.hstack([x0_train, y0_train, t_net, t0_train, x0_f_train_batch, y0_f_train_batch, t0_f_train_batch, t_f_train_batch])
-xyuv_train = np.hstack([x_net, y_net, u_net, v_net])
+xyt0_train_np = np.hstack([x0_train, y0_train, t_net, t0_train, x0_f_train_batch, y0_f_train_batch, t0_f_train_batch, t_f_train_batch])
+xyuv_train_np = np.hstack([x_net, y_net, u_net, v_net])
 #xyt0_star = np.hstack([x0_star, y0_star, t_star])
-xyuv_test = np.hstack([xyt0_train,xyuv_train])
+xyuv_test = np.hstack([xyt0_train_np,xyuv_train_np])
 
 
 ####################training data plot#############################
@@ -690,7 +777,7 @@ plot_test_index = np.random.choice(2000, 300, replace=False)
 for i in range(int(len(plot_test_index))):
 
     j=plot_test_index[i]
-    print(j)
+    # print(j)
     plt.scatter(x_net[index_plot[j]:index_plot[j]+delta_index[j]], y_net[index_plot[j]:index_plot[j]+delta_index[j]],s=0.1, marker="o", color='gray', alpha=1 ,label='trajectory', rasterized=True)
     plt.scatter(x0_train[index_plot[j]:index_plot[j]+delta_index[j]], y0_train[index_plot[j]:index_plot[j]+delta_index[j]], s=0.5, marker="o", c='red', label='Initial position',zorder=10, rasterized=True)
 
@@ -768,15 +855,15 @@ plt.show()
 # xyt0_train = xyt0_train[idx, :]
 # xyuv_train = xyuv_train[idx, :]
 #
-fig = plt.figure(figsize=(9, 6), dpi=300)
-ax = fig.add_subplot(111)
-
-plt.scatter(xyt0_train[:,0:1],xyt0_train[:,1:2],s =2, marker="o")
-ax.set_xlabel('$x$', size=20)
-ax.set_ylabel('$y$', size=20)
-ax.tick_params(labelsize=15)
-plt.axis('equal')
-plt.show()
+# fig = plt.figure(figsize=(9, 6), dpi=300)
+# ax = fig.add_subplot(111)
+#
+# plt.scatter(xyt0_train[:,0:1],xyt0_train[:,1:2],s =2, marker="o")
+# ax.set_xlabel('$x$', size=20)
+# ax.set_ylabel('$y$', size=20)
+# ax.tick_params(labelsize=15)
+# plt.axis('equal')
+# plt.show()
 ##################################################################
 
 
@@ -784,10 +871,10 @@ plt.show()
 # xyuv_train = torch.tensor(xyuv_train, requires_grad=True).float().to(device)
 
 # torch.set_default_tensor_type(torch.DoubleTensor)
-xyt0_train = torch.tensor(xyt0_train).float()
-xyuv_train = torch.tensor(xyuv_train).float()
-B_gauss_1 = torch.tensor(B_gauss_1).float()
-B_gauss_2 = torch.tensor(B_gauss_2).float()
+xyt0_train = torch.tensor(xyt0_train_np).float()
+xyuv_train = torch.tensor(xyuv_train_np).float()
+B_gauss_1 = torch.tensor(B_gauss_1_np).float()
+B_gauss_2 = torch.tensor(B_gauss_2_np).float()
 train_data = addbatch(xyt0_train,xyuv_train, 20000)
 model = TrajectoryNSNet(B_gauss_1, B_gauss_2)
 

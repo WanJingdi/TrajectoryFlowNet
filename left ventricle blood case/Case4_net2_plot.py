@@ -26,10 +26,15 @@ import re
 import matplotlib.colors as mcolors
 import h5py
 
-os.environ['CUDA_VISIBLE_DEVICES']='1'
-np.random.seed(1547)
-torch.cuda.manual_seed_all(1234)
-torch.manual_seed(1234)
+os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+torch.use_deterministic_algorithms(True)
+SEED1 = 1547
+SEED2 = 1234
+os.environ['CUDA_VISIBLE_DEVICES'] = '0'
+random.seed(SEED1)
+np.random.seed(SEED1)
+torch.manual_seed(SEED2)
+torch.cuda.manual_seed_all(SEED2)
 device = torch.device('cpu')
 
 # 自定义第二个神经网络
@@ -94,7 +99,7 @@ class TrajectoryNSNet():
         self.optimizer_Adam = torch.optim.Adam(self.net_2.parameters(), lr=0.001)
         self.iter = 0
         # self.net_2.load_state_dict(torch.load("suanli4net2nopretrain_all_10x0.01f0.001e_1000it_small.pth"))
-        self.net_2.load_state_dict(torch.load("suanli4net2nopretrain_all_aug_2000.pth"))
+        self.net_2.load_state_dict(torch.load("Case4_net2.pth"))
     def net_x_psi_p(self, x, y, t1, B):
         psi_p = self.net_2(x, y, t1, B)
         psi = psi_p[:, 0:1]
@@ -315,7 +320,7 @@ def addbatch(data_train,data_test,batchsize):
 
 np.set_printoptions(precision=20)
 
-data_train = np.load('test_data.npy')
+data_train = np.load('train_data.npy')
 
 x0_train = data_train[:,0][:, None]
 y0_train = data_train[:,1][:, None]
@@ -326,7 +331,7 @@ t_net = data_train[:,5][:, None]
 u_net = data_train[:,6][:, None]
 v_net = data_train[:,7][:, None]
 
-delta_index = np.load('test_delta_index.npy')
+# delta_index = np.load('test_delta_index.npy')
 L = 0.0720799771312063
 U = 0.9368397326288259
 
@@ -425,6 +430,26 @@ u_net_auto = u_train_auto[idx_auto]
 v_net_auto = v_train_auto[idx_auto]
 
 
+# 获取未被选中的索引
+idx_remain = np.setdiff1d(np.arange(x_train_auto.shape[0]), idx_auto)
+
+# 用补集索引取剩余数据
+x_remain = x_train_auto[idx_remain]
+y_remain = y_train_auto[idx_remain]
+t_remain = t_train_auto[idx_remain]
+u_remain = u_train_auto[idx_remain]
+v_remain = v_train_auto[idx_remain]
+
+leak = set(idx_remain) & set(idx_auto)
+missing = set(range(x_train_auto.shape[0])) - set(idx_remain) - set(idx_auto)
+
+if leak:
+    print(f" Leakage: {len(leak)} overlapping indices")
+if missing:
+    print(f" Missing: {len(missing)} uncovered indices")
+
+print("No leakage, no missing")
+########以下与原程序一致########################
 xxx_neet = x_net
 yyy_neet = y_net
 
@@ -435,6 +460,7 @@ y_net = np.vstack((y_net,y_net_auto))
 t_net = np.vstack((t_net,t_net_auto))
 u_net = np.vstack((u_net,u_net_auto))
 v_net = np.vstack((v_net,v_net_auto))
+
 
 
 # x0_train = np.vstack((x0_train,x0_net_auto))
@@ -530,18 +556,6 @@ y_f = np.hstack([y_f,y_f,y_f])
 t_min = t_net.min(0)
 t_max = t_net.max(0)
 
-# N_f_out = multiple_out * N_p
-# x_out_min = 0.5/L
-# x_out_max = x_train.max(0)
-# y_out_min = 0.15/L
-# y_out_max = y_train.max(0)
-# #print(x_min,x_max,y_min,y_max)
-# x_f_train_in = x_in_min + (x_in_max - x_in_min) * lhs(1, N_f_in)
-# y_f_train_in = y_in_min + (y_in_max - y_in_min) * lhs(1, N_f_in)
-# t_f_train_in = t_min + (t_max - t_min) * lhs(1, N_f_in)
-# x_f_train_out = x_out_min + (x_out_max - x_out_min) * lhs(1, N_f_out)
-# y_f_train_out = y_out_min + (y_out_max - y_out_min) * lhs(1, N_f_out)
-# idx_cp = np.random.choice(x_f_train.shape[0], N_f, replace=False)
 idx_cp = np.random.choice(x_f.shape[0], N_f, replace=False)
 x0_f_train = x_f[idx_cp]
 y0_f_train = y_f[idx_cp]
@@ -557,89 +571,20 @@ t0_f_train = np.array(t_f_train).flatten()[:,None]
 x0_f_train = np.array(x0_f_train).flatten()[:,None]
 y0_f_train = np.array(y0_f_train).flatten()[:,None]
 t_f_train = t0_f_train + delta_t_train
-# t_f_train = []
-# t0_f_train = t_net.flatten().tolist()
-#
-# for i in range(2000):
-#     t_f_train.append(t0_f_train[:delta_i])
-# t_f_train = np.array(t_f_train).flatten()[:, None]
-#
-# len_data = int(x_net.shape[0])
-# x0_f_train_batch = x0_f_train[:len_data,:]
-# y0_f_train_batch = y0_f_train[:len_data,:]
-# t0_f_train_batch = t0_f_train[:len_data,:]
-# t_f_train_batch = t_f_train[:len_data,:]
-# for i in range(multiple - 1):
-#     j = i + 1
-#     x0_f_train_batch = np.hstack((x0_f_train_batch, x0_f_train[j * len_data:(j + 1) * len_data, :]))
-#     y0_f_train_batch = np.hstack((y0_f_train_batch, y0_f_train[j * len_data:(j + 1) * len_data, :]))
-#     t0_f_train_batch = np.hstack((t0_f_train_batch, t0_f_train[j * len_data:(j + 1) * len_data, :]))
-#     t_f_train_batch = np.hstack((t_f_train_batch, t_f_train[j * len_data:(j + 1) * len_data, :]))
-# # extrater_cylinder = []
-# for i in range(len(x_f_train)):
-#     if x_f_train[i]>0.005/L and x_f_train[i]<0.015/L and y_f_train[i]>0.005/L and y_f_train[i]<0.015/L:
-#         extrater_cylinder.append(i)
-#
-# x_f_train = np.delete(x_f_train, extrater_cylinder, axis=0)
-# y_f_train = np.delete(y_f_train, extrater_cylinder, axis=0)
-# t_f_train = np.delete(t_f_train, extrater_cylinder, axis=0)
-#
-# N_f_extra = int(len(extrater_cylinder))
-# x_f_train_extra = 0.015/L + (x_max - 0.015/L)*lhs(1, N_f_extra)
-# y_f_train_extra = y_min + (y_max - y_min)*lhs(1, N_f_extra)
-# t_f_train_extra = t_min + (t_max - t_min)*lhs(1, N_f_extra)
-#
-# x_f_train = np.vstack((x_f_train,x_f_train_extra))
-# y_f_train = np.vstack((y_f_train,y_f_train_extra))
-# t_f_train = np.vstack((t_f_train,t_f_train_extra))
 
-
-# xyt0_train = np.hstack([x_net, y_net, t_net, x0_f_train_batch, y0_f_train_batch, t_f_train_batch])
 xyt0_train = np.hstack([x_net, y_net, t_net, x0_f_train, y0_f_train, t_f_train])
 xyuv_train = np.hstack([u_net, v_net])
-#xyt0_star = np.hstack([x0_star, y0_star, t_star])
 xyuv_test = np.hstack([xyt0_train,xyuv_train])
 
 
-
-#jiangcaiyang
-# M = []
-
-# for i in range(int(len(x_net))):
-#     if i % 100 != 0:
-#         M.append(i)
-#
-# xyt0_train = np.delete(xyt0_train, M, axis=0)
-# xyuv_train = np.delete(xyuv_train, M, axis=0)
-
-# N_u = 20000
-# idx = np.random.choice(xyt0_train.shape[0], N_u, replace=False)
-# xyt0_train = xyt0_train[idx, :]
-# xyuv_train = xyuv_train[idx, :]
-#
-fig = plt.figure(figsize=(9, 6), dpi=300)
-ax = fig.add_subplot(111)
-
-plt.scatter(xyt0_train[:,0:1],xyt0_train[:,1:2],s =0.1, marker="o")
-# plt.scatter(xyt0_train[:,3:4],xyt0_train[:,5:6],s =0.1, marker="o",c='r')
-ax.set_xlabel('$x$', size=20)
-ax.set_ylabel('$y$', size=20)
-ax.tick_params(labelsize=15)
-plt.axis('equal')
-plt.show()
 ##################################################################
 
 
-# xyt0_train = torch.tensor(xyt0_train, requires_grad=True).float().to(device)
-# xyuv_train = torch.tensor(xyuv_train, requires_grad=True).float().to(device)
-
-# torch.set_default_tensor_type(torch.DoubleTensor)
 xyt0_train = torch.tensor(xyt0_train).float()
 xyuv_train = torch.tensor(xyuv_train).float()
 B_gauss_2 = torch.tensor(B_gauss_2).float()
 
 
-# model = TrajectoryNSNet(xyt0_train,  xyuv_train, B_gauss_10)
 train_data = addbatch(xyt0_train,xyuv_train, 30000000)
 model = TrajectoryNSNet(B_gauss_2)
 
@@ -653,8 +598,8 @@ error_u = np.linalg.norm(u_train_auto - u_pred, 2) / np.linalg.norm(u_train_auto
 error_v = np.linalg.norm(v_train_auto - v_pred, 2) / np.linalg.norm(v_train_auto, 2)
 
 
-print('Error u: %e' % (error_u))
-print('Error v: %e' % (error_v))
+print('Error u: %.8f' % (error_u))
+print('Error v: %.8f' % (error_v))
 print('l1: %.5f' % (1 / lambda_1_value))
 
 
@@ -666,251 +611,36 @@ v_test_pred_pearsonr = v_pred.flatten()
 
 coefficient_u_test ,_= stats.pearsonr(wangge_u_pearsonr,u_test_pred_pearsonr)
 coefficient_v_test,_ = stats.pearsonr(wangge_v_pearsonr,v_test_pred_pearsonr)
-print('Coefficient u test: %f' % (coefficient_u_test))
-print('Coefficient v test: %f' % (coefficient_v_test))
+print('Coefficient u test: %.8f' % (coefficient_u_test))
+print('Coefficient v test: %.8f' % (coefficient_v_test))
 
 
+#############without  PIV overlap ############################
 
-# fig = plt.figure(figsize=(10,10),dpi = 330 )
-# ax = fig.add_subplot(111)
-#
-# sc = ax.scatter(x_net,y_net ,c = u_net,s =10, marker="o", vmin=-1, vmax=0.5)
-# cbar = plt.colorbar(sc, ax=ax)
-# # 为了在图中显示颜色条，我们需要创建一个ScalarMappable对象
-# ax.set_aspect('equal')
-# ax.set_title('u true ', fontsize = 20)
-# plt.show()
-#
-# fig = plt.figure(figsize=(10,10),dpi = 330 )
-# ax = fig.add_subplot(111)
-#
-# sc = ax.scatter(x_net,y_net ,c = v_net,s =10, marker="o", vmin=-0.5, vmax=0.5)
-# cbar = plt.colorbar(sc, ax=ax)
-# # 为了在图中显示颜色条，我们需要创建一个ScalarMappable对象
-# ax.set_aspect('equal')
-# ax.set_title('v true ', fontsize = 20)
-# plt.show()
-#
-# fig = plt.figure(figsize=(10,10),dpi = 330 )
-# ax = fig.add_subplot(111)
-#
-# sc = ax.scatter(x_net,y_net ,c = u_pred,s =10, marker="o", vmin=-1, vmax=0.5)
-# cbar = plt.colorbar(sc, ax=ax)
-# # 为了在图中显示颜色条，我们需要创建一个ScalarMappable对象
-# ax.set_aspect('equal')
-# ax.set_title('u pred ', fontsize = 20)
-# plt.show()
-#
-# fig = plt.figure(figsize=(10,10),dpi = 330 )
-# ax = fig.add_subplot(111)
-#
-# sc = ax.scatter(x_net,y_net ,c = v_pred,s =10, marker="o", vmin=-0.5, vmax=0.5)
-# cbar = plt.colorbar(sc, ax=ax)
-# # 为了在图中显示颜色条，我们需要创建一个ScalarMappable对象
-# ax.set_aspect('equal')
-# ax.set_title('v pred ', fontsize = 20)
+u_pred_remain, v_pred_remain, p_pred_remain = model.predict(x_remain, y_remain, t_remain)
 
-# plt.show()
-
-#
-#
-# data = np.load('25_CP_before.npz')
-# xxx_snap = data['x']
-# yyy_snap = data['y']
-#
-# # y_f_max = max(y_f)
-# yyy_snap = y_f_max-yyy_snap
-#
-# xxx_snap = 0.082 * 0.001 * xxx_snap
-# yyy_snap = 0.082 * 0.001 * yyy_snap
-#
-# xxx_snap = xxx_snap / L
-# yyy_snap = yyy_snap / L
-#
-#
-#
-#
-# ttt_snap = []
-# for _ in range(int(len(xxx_snap))):
-#     ttt_snap.append(400 * 1e-6 * 25 * (U / L))
-# ttt_snap = np.array(ttt_snap).flatten()[:, None]
-#
-# xxx_snap = np.array(xxx_snap).flatten()[:, None]
-# yyy_snap = np.array(yyy_snap).flatten()[:, None]
-#
-#
-#
-# u_pred, v_pred, p_pred = model.predict(xxx_snap, yyy_snap, ttt_snap)
-#
-#
-# # cmap = mcolors.LinearSegmentedColormap.from_list(
-# #     'custom_cmap',
-# #     [(0, 'blue'), (0.5, 'white'), (1, 'red')]
-# # )
-# cmap = mcolors.LinearSegmentedColormap.from_list(
-#     'custom_cmap',
-#     [(0, 'blue'), (1, 'yellow')]
-# )
-# # 绘制图像
-# fig = plt.figure(figsize=(10, 10), dpi=330)
-# ax = fig.add_subplot(111)
-#
-# # 绘制散点图
-# sc = ax.scatter(xxx_snap, yyy_snap, c=v_pred, s=0.005, marker="o", cmap='rainbow', vmin=-0.5, vmax=0.5)
-#
-# # 添加颜色条
-# cbar = plt.colorbar(sc, ax=ax)
-# cbar.set_label('v_pred values')  # 设置颜色条标签
-#
-# # 设置图形属性
-# ax.set_aspect('equal')
-# ax.set_title('v pred t=25', fontsize=20)
-# plt.show()
-
-# fig = plt.figure(figsize=(10, 10), dpi=330)
-# ax = fig.add_subplot(111)
-#
-# # 绘制散点图
-# sc = ax.scatter(xxx_snap, yyy_snap, c=u_pred, s=0.005, marker="o", cmap='rainbow', vmin=-0.5, vmax=0.5)
-#
-# # 添加颜色条
-# cbar = plt.colorbar(sc, ax=ax)
-# cbar.set_label('v_pred values')  # 设置颜色条标签
-#
-# # 设置图形属性
-# ax.set_aspect('equal')
-# ax.set_title('u pred t=25', fontsize=20)
-# plt.show()
-#
-#
-# fig = plt.figure(figsize=(10, 10), dpi=330)
-# ax = fig.add_subplot(111)
-# uuu = (u_pred ** 2 + v_pred **2) ** 0.5
-# # 绘制散点图
-# sc = ax.scatter(xxx_snap, yyy_snap, c=uuu, s=0.005, marker="o", cmap='rainbow', vmin=-0.5, vmax=0.5)
-#
-# # 添加颜色条
-# cbar = plt.colorbar(sc, ax=ax)
-# cbar.set_label('v_pred values')  # 设置颜色条标签
-#
-# # 设置图形属性
-# ax.set_aspect('equal')
-# ax.set_title('u pred sc t=25', fontsize=20)
-# plt.show()
-#####################################视频输出################################################
-#
-# output_video = 'output_video_v_suanli4_predict_1000it.avi'  # 输出视频文件名
-# fps = 10  # 视频帧率
-#
-# # 获取文件夹中所有 .npz 文件
-# folder_path = '/home/wanjingdi/code/reproductionPINN/PostVec'
-# # folder_path = '/home/wanjingdi/code/reproductionPINN/suanli3test'
-# # 替换为您的文件夹路径
-# npz_files =  sorted(
-#     [f for f in os.listdir(folder_path) if f.endswith('.mat')]  # 直接排序文件名
-# )
-#
-# # 创建视频写入对象
-# fourcc = cv2.VideoWriter_fourcc(*'XVID')
-# first_frame = True
-# x_min, x_max = 0, 1  # 替换为您的 x 轴范围
-# y_min, y_max = 0, 1  # 替换为您的 y 轴范围
-#
-# for npz_file in npz_files:
-#     with h5py.File(os.path.join(folder_path, npz_file), 'r') as data_temp:
-#         y_temp = np.array(data_temp['ymesh']).flatten()[:, None]
-#         x_temp = np.array(data_temp['xmesh']).flatten()[:, None]
-#         u_temp = np.array(data_temp['u']).flatten()[:, None]
-#         v_temp = np.array(data_temp['v']).flatten()[:, None]
-#     data_temp = np.hstack((x_temp, y_temp, u_temp, v_temp))
-#     data_temp = data_temp[~np.isnan(data_temp).any(axis=1)]
-#     print(f"处理文件: {npz_file}, 数据形状: {data_temp.shape}")  # 打印数据形状
-#
-#     if data_temp.shape[0] == 0:  # 如果没有有效数据，跳过
-#         print(f"文件 {npz_file} 没有有效数据，跳过。")
-#         continue
-#     # 计算 y_f_max 和 yyy_snap
-#     xxx_snap = data_temp[:, 0][:, None]
-#     yyy_snap = data_temp[:, 1][:, None]
-#     uuu_snap = data_temp[:, 2][:, None]
-#     vvv_snap = data_temp[:, 3][:, None]
-#
-#     # yyy_snap_max = max(yyy_snap)
-#     # yyy_snap = yyy_snap_max - yyy_snap
-#     # vvv_snap = -vvv_snap
-#     xxx_snap = [i + 0.0469760 for i in xxx_snap]
-#     yyy_snap = [i + 0.0118951 for i in yyy_snap]
-#     xxx_snap = np.array(xxx_snap).flatten()[:, None]
-#     yyy_snap = np.array(yyy_snap).flatten()[:, None]
-#
-#     # 缩放
-#     xxx_snap = xxx_snap / L
-#     yyy_snap = yyy_snap / L
-#
-#     # 计算 ttt_snap
-#     file_number = int(int(re.search(r'\d+', npz_file).group()))  # 从文件名中提取数字
-#     print(file_number)
-#     ttt_snap =  0.005 * file_number * (U / L)
-#     ttt_snap = np.full((len(xxx_snap), 1), ttt_snap)  # 创建相应形状的数组
-#
-#     # Flatten arrays
-#     xxx_snap = np.array(xxx_snap).flatten()[:, None]
-#     yyy_snap = np.array(yyy_snap).flatten()[:, None]
-#
-#     # 预测
-#     u_pred, v_pred, p_pred = model.predict(xxx_snap, yyy_snap, ttt_snap)
-#     u_pred = u_pred * U
-#     v_pred = v_pred * U
-#     u_scalar =  (u_pred ** 2 + v_pred ** 2) ** 0.5
-#     # 绘制图像
-#     fig = plt.figure(figsize=(10, 10), dpi=330)
-#     ax = fig.add_subplot(111)
-#
-#     # 绘制散点图
-#     sc = ax.scatter(xxx_snap, yyy_snap, c=v_pred, s=5.0, cmap='rainbow', marker="s", vmin=-0.1, vmax=0.1)
-#
-#     # 添加颜色条
-#     cbar = plt.colorbar(sc, ax=ax)
-#     # 设置坐标轴范围
-#     ax.set_xlim(x_min, x_max)
-#     ax.set_ylim(y_min, y_max)
-#     cbar.ax.set_position([0.8, 0.1, 0.03, 0.8])
-#     # 去掉边框
-#     ax.spines['top'].set_visible(False)
-#     ax.spines['right'].set_visible(False)
-#     ax.spines['left'].set_visible(False)
-#     ax.spines['bottom'].set_visible(False)
-#
-#     # 去掉坐标轴刻度
-#     ax.tick_params(left=False, bottom=False)
-#     ax.set_xticks([])  # 去掉 x 轴刻度
-#     ax.set_yticks([])
-#     # 设置标题
-#     ax.set_title(f'v t={file_number}', fontsize=20)
-#     ax.set_aspect('equal')
-#     # 保存图像
-#     plt.savefig('temp_image.png', bbox_inches='tight', pad_inches=0)
-#     plt.close(fig)
-#
-#     # 读取图像并写入视频
-#     img = cv2.imread('temp_image.png')
-#     if first_frame:
-#         height, width, layers = img.shape
-#         video_writer = cv2.VideoWriter(output_video, fourcc, fps, (width, height))
-#         first_frame = False
-#     video_writer.write(img)
-#
-# # 释放视频写入对象
-# video_writer.release()
-#
-# # 删除临时图像
-# os.remove('temp_image.png')
-#
-# print("视频生成完成！")
+error_u_remain = np.linalg.norm(u_remain - u_pred_remain, 2) / np.linalg.norm(u_remain, 2)
+error_v_remain = np.linalg.norm(v_remain - v_pred_remain, 2) / np.linalg.norm(v_remain, 2)
 
 
-# ######################################################################################取1 25 50
-folder_path = '/home/wanjingdi/code/reproductionPINN/PostVec'
+print('Error u no overlap: %.8f' % (error_u_remain))
+print('Error v no overlap: %.8f' % (error_v_remain))
+
+
+wangge_u_pearsonr_remain = u_remain.flatten()
+wangge_v_pearsonr_remain = v_remain.flatten()
+u_test_pred_pearsonr_remain = u_pred_remain.flatten()
+v_test_pred_pearsonr_remain = v_pred_remain.flatten()
+
+coefficient_u_test_remain ,_= stats.pearsonr(wangge_u_pearsonr_remain,u_test_pred_pearsonr_remain)
+coefficient_v_test_remain,_ = stats.pearsonr(wangge_v_pearsonr_remain,v_test_pred_pearsonr_remain)
+print('Coefficient u test no overlap: %.8f' % (coefficient_u_test_remain))
+print('Coefficient v test no overlap: %.8f' % (coefficient_v_test_remain))
+
+
+##################################################################################################################
+folder_path = os.path.join(os.path.dirname(__file__), 'PostVec')
+
 npz_file = 'post_vec_000010.mat'
 with h5py.File(os.path.join(folder_path, npz_file), 'r') as data_temp:
     y_temp = np.array(data_temp['ymesh']).flatten()[:, None]
@@ -958,7 +688,6 @@ u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
 NE_u_10 = abs(u_pred - uuu_snap) / uuu_plot_cor
 NE_v_10 = abs(v_pred - vvv_snap) / vvv_plot_cor
 NE_mag_10 = abs(u_mag_pred - u_mag) / 0.5
-np.savetxt('4NE_mag_10_large.csv', NE_mag_10, fmt='%.18f', delimiter=',', newline='\n')
 
 fig = plt.figure(dpi=600,figsize=(5,2))
 ax1= fig.add_subplot(121,aspect='equal')
@@ -996,7 +725,7 @@ plt.show()
 fig = plt.figure(dpi=600,figsize=(5,2))
 # ax1= fig.add_subplot(121,aspect='equal')
 ax2= fig.add_subplot(122,aspect='equal')
-U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 60, vmin=0)
+U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= -70, vmin=-130)
 # U_true = ax1.scatter(xxx_snap,yyy_snap, c=u_mag, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 0.5, vmin=0)
 # ax1.set_xlabel('$x$', size=10)
 # ax2.set_xlabel('$x$', size=10)
@@ -1067,7 +796,6 @@ p_pred = p_pred * (1500 * (U ** 2))
 u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
 NE_u_100 = abs(u_pred - uuu_snap) / uuu_plot_cor
 NE_mag_100 = abs(u_mag_pred - u_mag) / 0.5
-np.savetxt('4NE_mag_100_large.csv', NE_mag_100, fmt='%.18f', delimiter=',', newline='\n')
 
 fig = plt.figure(dpi=600,figsize=(5,2))
 ax1= fig.add_subplot(121,aspect='equal')
@@ -1103,7 +831,7 @@ plt.show()
 fig = plt.figure(dpi=600,figsize=(5,2))
 # ax1= fig.add_subplot(121,aspect='equal')
 ax2= fig.add_subplot(122,aspect='equal')
-U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 60, vmin=0)
+U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= -70, vmin=-130)
 # U_true = ax1.scatter(xxx_snap,yyy_snap, c=u_mag, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 0.5, vmin=0)
 # ax1.set_xlabel('$x$', size=10)
 # ax2.set_xlabel('$x$', size=10)
@@ -1175,7 +903,6 @@ u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
 NE_u_190 = abs(u_pred - uuu_snap) / uuu_plot_cor
 NE_v_190 = abs(v_pred - vvv_snap) / vvv_plot_cor
 NE_mag_190 = abs(u_mag_pred - u_mag) / 0.5
-np.savetxt('4NE_mag_190_large.csv', NE_mag_190, fmt='%.18f', delimiter=',', newline='\n')
 
 fig = plt.figure(dpi=600,figsize=(5,2))
 ax1= fig.add_subplot(121,aspect='equal')
@@ -1212,7 +939,7 @@ plt.show()
 fig = plt.figure(dpi=600,figsize=(5,2))
 # ax1= fig.add_subplot(121,aspect='equal')
 ax2= fig.add_subplot(122,aspect='equal')
-U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 60, vmin=0)
+U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= -70, vmin=-130)
 # U_true = ax1.scatter(xxx_snap,yyy_snap, c=u_mag, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 0.5, vmin=0)
 # ax1.set_xlabel('$x$', size=10)
 # ax2.set_xlabel('$x$', size=10)
@@ -1282,7 +1009,6 @@ u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
 NE_u_120 = abs(u_pred - uuu_snap) / uuu_plot_cor
 NE_v_120 = abs(v_pred - vvv_snap) / vvv_plot_cor
 NE_mag_120 = abs(u_mag_pred - u_mag) / 0.5
-np.savetxt('4NE_mag_120_large.csv', NE_mag_120, fmt='%.18f', delimiter=',', newline='\n')
 
 fig = plt.figure(dpi=600,figsize=(5,2))
 ax1= fig.add_subplot(121,aspect='equal')
@@ -1320,7 +1046,7 @@ plt.show()
 fig = plt.figure(dpi=600,figsize=(5,2))
 # ax1= fig.add_subplot(121,aspect='equal')
 ax2= fig.add_subplot(122,aspect='equal')
-U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 60, vmin=0)
+U_pred = ax2.scatter(xxx_snap,yyy_snap, c=p_pred, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= -70, vmin=-130)
 # U_true = ax1.scatter(xxx_snap,yyy_snap, c=u_mag, cmap='rainbow', s=1, marker=',', alpha=0.9, edgecolors='none', rasterized=True, vmax= 0.5, vmin=0)
 # ax1.set_xlabel('$x$', size=10)
 # ax2.set_xlabel('$x$', size=10)
@@ -1342,4 +1068,392 @@ cbar.ax.tick_params(labelsize=8)  # 设置刻度标签字体大小
 plt.rcParams['svg.fonttype'] = 'none'
 fig.savefig('4_p_mag_120_large' + ".svg", bbox_inches='tight', dpi=600, pad_inches=0.1)
 plt.show()
-##############################################################################################
+
+
+
+
+
+########################################################################################
+def verify_exact_overlap(x_mat, y_mat, t_mat, x_auto, y_auto, t_auto):
+    """
+    Returns:
+        match_mask: bool，len(x_mat)，True means match in mat data
+        n_overlap: match number
+        n_total: total mat data number
+    """
+    scale = 1e8
+
+    def encode(x, y, t):
+        return (np.round(np.asarray(x).flatten() * scale).astype(np.int64) * 1000000 +
+                np.round(np.asarray(y).flatten() * scale).astype(np.int64) * 1000 +
+                np.round(np.asarray(t).flatten() * scale).astype(np.int64))
+
+    keys_mat = encode(x_mat, y_mat, t_mat)
+    keys_auto = encode(x_auto, y_auto, t_auto)
+
+    # overlap
+    auto_set = set(keys_auto)
+    match_mask = np.array([k in auto_set for k in keys_mat])
+
+    n_total = len(keys_mat)
+    n_overlap = int(np.sum(match_mask))
+    return match_mask, n_overlap, n_total
+
+
+# ======================== 主验证流程 ========================
+
+target_files = [10, 100, 120, 190]
+U_over_L = U / L
+
+t_auto_flat = np.asarray(t_net_auto).flatten()
+x_auto_flat = np.asarray(x_net_auto).flatten()
+y_auto_flat = np.asarray(y_net_auto).flatten()
+
+fn_auto = np.round(t_auto_flat / (0.005 * U_over_L)).astype(int)
+
+
+auto_indices_by_fn = {}
+for fn in target_files:
+    mask = fn_auto == fn
+    auto_indices_by_fn[fn] = np.where(mask)[0]
+
+print("=" * 75)
+print("Training PIV data vs Overlap data")
+print(f"Total training PIV data: {len(x_net_auto)}")
+print("=" * 75)
+print(f"{'Timestep':>6} | {'Training PIV data':>16} | {'Overlap data':>14} | {'Differentials':>6} | Results")
+print("-" * 75)
+
+for fn in target_files:
+    # ---- 训练集中该时间步的点数 ----
+    idx = auto_indices_by_fn.get(fn, np.array([], dtype=int))
+    n_auto_at_fn = len(idx)
+
+    if n_auto_at_fn == 0:
+        print(f"{fn:>6} | {0:>16} | {'N/A':>14} | {'N/A':>6} | ⚠️ No training data in this timestep")
+        continue
+
+    # ---- 读取对应 mat 文件 ----
+    fname = f'post_vec_{fn:06d}.mat'
+    with h5py.File(os.path.join(folder_path, fname), 'r') as d:
+        x_mat = (np.array(d['xmesh']).flatten() + 0.0469760) / L
+        y_mat = (np.array(d['ymesh']).flatten() + 0.0118951) / L
+    t_mat = np.full_like(x_mat, 0.005 * fn * U_over_L)
+
+    # ---- 调用统一验证函数（注意方向：mat → 训练集该时刻子集）----
+    _, n_overlap, _ = verify_exact_overlap(
+        x_mat, y_mat, t_mat,
+        x_auto_flat[idx], y_auto_flat[idx], t_auto_flat[idx]
+    )
+
+    # ---- 对比：训练集该时刻点数 vs 从mat中精确匹配回来的重叠数 ----
+    diff = n_auto_at_fn - n_overlap
+    status = "True" if diff == 0 else f"False Loss{diff}"
+    print(f"{fn:>6} | {n_auto_at_fn:>16} | {n_overlap:>14} | {diff:>16} | {status}")
+
+print("=" * 75)
+
+
+
+
+###########################################################################################
+npz_file = 'post_vec_000010.mat'
+with h5py.File(os.path.join(folder_path, npz_file), 'r') as data_temp:
+    y_temp = np.array(data_temp['ymesh']).flatten()[:, None]
+    x_temp = np.array(data_temp['xmesh']).flatten()[:, None]
+    u_temp = np.array(data_temp['u']).flatten()[:, None]
+    v_temp = np.array(data_temp['v']).flatten()[:, None]
+data_temp = np.hstack((x_temp, y_temp, u_temp, v_temp))
+data_temp = data_temp[~np.isnan(data_temp).any(axis=1)]
+print(f"处理文件: {npz_file}, 数据形状: {data_temp.shape}")  # 打印数据形状
+
+# 计算 y_f_max 和 yyy_snap
+xxx_snap = data_temp[:, 0][:, None]
+yyy_snap = data_temp[:, 1][:, None]
+uuu_snap = data_temp[:, 2][:, None]
+vvv_snap = data_temp[:, 3][:, None]
+
+# yyy_snap_max = max(yyy_snap)
+# yyy_snap = yyy_snap_max - yyy_snap
+# vvv_snap = -vvv_snap
+xxx_snap = [i + 0.0469760 for i in xxx_snap]
+yyy_snap = [i + 0.0118951 for i in yyy_snap]
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+u_mag = (uuu_snap ** 2 + vvv_snap ** 2) ** 0.5
+# 缩放
+xxx_snap = xxx_snap / L
+yyy_snap = yyy_snap / L
+
+# 计算 ttt_snap
+file_number = int(int(re.search(r'\d+', npz_file).group()))  # 从文件名中提取数字
+print(file_number)
+ttt_snap = 0.005 * file_number * (U / L)
+ttt_snap = np.full((len(xxx_snap), 1), ttt_snap)  # 创建相应形状的数组
+
+# Flatten arrays
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+
+
+##################################################################################################
+idx_fn_time = np.where(fn_auto == file_number)[0]
+
+if len(idx_fn_time) > 0:
+    match_mask, n_overlap, n_total = verify_exact_overlap(
+        xxx_snap.flatten(), yyy_snap.flatten(), ttt_snap.flatten(),
+        np.asarray(x_net_auto).flatten()[idx_fn_time],
+        np.asarray(y_net_auto).flatten()[idx_fn_time],
+        np.asarray(t_net_auto).flatten()[idx_fn_time]
+    )
+    non_overlap_mask = ~match_mask
+    print(f"t={file_number}: mat total data number={n_total}, overlap={n_overlap}, non overlap={np.sum(non_overlap_mask)}")
+
+    xxx_overlap = xxx_snap[match_mask]
+    yyy_overlap = yyy_snap[match_mask]
+
+    xxx_snap = xxx_snap[non_overlap_mask]
+    yyy_snap = yyy_snap[non_overlap_mask]
+    uuu_snap = uuu_snap[non_overlap_mask]
+    vvv_snap = vvv_snap[non_overlap_mask]
+    u_mag = u_mag[non_overlap_mask]
+    ttt_snap = ttt_snap[non_overlap_mask]
+##################################################################################################
+
+
+# 预测
+u_pred, v_pred, p_pred = model.predict(xxx_snap, yyy_snap, ttt_snap)
+u_pred = u_pred * U
+v_pred = v_pred * U
+p_pred = p_pred * (1500 * (U ** 2))
+u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
+NE_u_10 = abs(u_pred - uuu_snap) / uuu_plot_cor
+NE_v_10 = abs(v_pred - vvv_snap) / vvv_plot_cor
+NE_mag_10 = abs(u_mag_pred - u_mag) / 0.5
+np.savetxt('4NE_mag_10_large_nonoverlap.csv', NE_mag_10, fmt='%.18f', delimiter=',', newline='\n')
+
+
+##########################
+npz_file = 'post_vec_000100.mat'
+with h5py.File(os.path.join(folder_path, npz_file), 'r') as data_temp:
+    y_temp = np.array(data_temp['ymesh']).flatten()[:, None]
+    x_temp = np.array(data_temp['xmesh']).flatten()[:, None]
+    u_temp = np.array(data_temp['u']).flatten()[:, None]
+    v_temp = np.array(data_temp['v']).flatten()[:, None]
+data_temp = np.hstack((x_temp, y_temp, u_temp, v_temp))
+data_temp = data_temp[~np.isnan(data_temp).any(axis=1)]
+print(f"处理文件: {npz_file}, 数据形状: {data_temp.shape}")  # 打印数据形状
+
+# 计算 y_f_max 和 yyy_snap
+xxx_snap = data_temp[:, 0][:, None]
+yyy_snap = data_temp[:, 1][:, None]
+uuu_snap = data_temp[:, 2][:, None]
+vvv_snap = data_temp[:, 3][:, None]
+
+# yyy_snap_max = max(yyy_snap)
+# yyy_snap = yyy_snap_max - yyy_snap
+# vvv_snap = -vvv_snap
+xxx_snap = [i + 0.0469760 for i in xxx_snap]
+yyy_snap = [i + 0.0118951 for i in yyy_snap]
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+u_mag = (uuu_snap ** 2 + vvv_snap ** 2) ** 0.5
+# 缩放
+xxx_snap = xxx_snap / L
+yyy_snap = yyy_snap / L
+
+# 计算 ttt_snap
+file_number = int(int(re.search(r'\d+', npz_file).group()))  # 从文件名中提取数字
+print(file_number)
+ttt_snap = 0.005 * file_number * (U / L)
+ttt_snap = np.full((len(xxx_snap), 1), ttt_snap)  # 创建相应形状的数组
+
+# Flatten arrays
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+
+
+##################################################################################################
+idx_fn_time = np.where(fn_auto == file_number)[0]
+
+if len(idx_fn_time) > 0:
+    match_mask, n_overlap, n_total = verify_exact_overlap(
+        xxx_snap.flatten(), yyy_snap.flatten(), ttt_snap.flatten(),
+        np.asarray(x_net_auto).flatten()[idx_fn_time],
+        np.asarray(y_net_auto).flatten()[idx_fn_time],
+        np.asarray(t_net_auto).flatten()[idx_fn_time]
+    )
+    non_overlap_mask = ~match_mask
+    print(f"t={file_number}: mat total data number={n_total}, overlap={n_overlap}, non overlap={np.sum(non_overlap_mask)}")
+
+    xxx_overlap = xxx_snap[match_mask]
+    yyy_overlap = yyy_snap[match_mask]
+
+    xxx_snap = xxx_snap[non_overlap_mask]
+    yyy_snap = yyy_snap[non_overlap_mask]
+    uuu_snap = uuu_snap[non_overlap_mask]
+    vvv_snap = vvv_snap[non_overlap_mask]
+    u_mag = u_mag[non_overlap_mask]
+    ttt_snap = ttt_snap[non_overlap_mask]
+##################################################################################################
+
+# 预测
+u_pred, v_pred, p_pred = model.predict(xxx_snap, yyy_snap, ttt_snap)
+u_pred = u_pred * U
+v_pred = v_pred * U
+p_pred = p_pred * (1500 * (U ** 2))
+u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
+NE_u_100 = abs(u_pred - uuu_snap) / uuu_plot_cor
+NE_mag_100 = abs(u_mag_pred - u_mag) / 0.5
+np.savetxt('4NE_mag_100_large_nonoverlap.csv', NE_mag_100, fmt='%.18f', delimiter=',', newline='\n')
+
+########################################################
+npz_file = 'post_vec_000190.mat'
+with h5py.File(os.path.join(folder_path, npz_file), 'r') as data_temp:
+    y_temp = np.array(data_temp['ymesh']).flatten()[:, None]
+    x_temp = np.array(data_temp['xmesh']).flatten()[:, None]
+    u_temp = np.array(data_temp['u']).flatten()[:, None]
+    v_temp = np.array(data_temp['v']).flatten()[:, None]
+data_temp = np.hstack((x_temp, y_temp, u_temp, v_temp))
+data_temp = data_temp[~np.isnan(data_temp).any(axis=1)]
+print(f"处理文件: {npz_file}, 数据形状: {data_temp.shape}")  # 打印数据形状
+
+# 计算 y_f_max 和 yyy_snap
+xxx_snap = data_temp[:, 0][:, None]
+yyy_snap = data_temp[:, 1][:, None]
+uuu_snap = data_temp[:, 2][:, None]
+vvv_snap = data_temp[:, 3][:, None]
+
+# yyy_snap_max = max(yyy_snap)
+# yyy_snap = yyy_snap_max - yyy_snap
+# vvv_snap = -vvv_snap
+xxx_snap = [i + 0.0469760 for i in xxx_snap]
+yyy_snap = [i + 0.0118951 for i in yyy_snap]
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+u_mag = (uuu_snap ** 2 + vvv_snap ** 2) ** 0.5
+# 缩放
+xxx_snap = xxx_snap / L
+yyy_snap = yyy_snap / L
+
+# 计算 ttt_snap
+file_number = int(int(re.search(r'\d+', npz_file).group()))  # 从文件名中提取数字
+print(file_number)
+ttt_snap = 0.005 * file_number * (U / L)
+ttt_snap = np.full((len(xxx_snap), 1), ttt_snap)  # 创建相应形状的数组
+
+# Flatten arrays
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+
+
+##################################################################################################
+idx_fn_time = np.where(fn_auto == file_number)[0]
+
+if len(idx_fn_time) > 0:
+    match_mask, n_overlap, n_total = verify_exact_overlap(
+        xxx_snap.flatten(), yyy_snap.flatten(), ttt_snap.flatten(),
+        np.asarray(x_net_auto).flatten()[idx_fn_time],
+        np.asarray(y_net_auto).flatten()[idx_fn_time],
+        np.asarray(t_net_auto).flatten()[idx_fn_time]
+    )
+    non_overlap_mask = ~match_mask
+    print(f"t={file_number}: mat total data number={n_total}, overlap={n_overlap}, non overlap={np.sum(non_overlap_mask)}")
+
+    xxx_overlap = xxx_snap[match_mask]
+    yyy_overlap = yyy_snap[match_mask]
+
+    xxx_snap = xxx_snap[non_overlap_mask]
+    yyy_snap = yyy_snap[non_overlap_mask]
+    uuu_snap = uuu_snap[non_overlap_mask]
+    vvv_snap = vvv_snap[non_overlap_mask]
+    u_mag = u_mag[non_overlap_mask]
+    ttt_snap = ttt_snap[non_overlap_mask]
+##################################################################################################
+
+# 预测
+u_pred, v_pred, p_pred = model.predict(xxx_snap, yyy_snap, ttt_snap)
+u_pred = u_pred * U
+v_pred = v_pred * U
+p_pred = p_pred * (1500 * (U ** 2))
+u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
+NE_u_190 = abs(u_pred - uuu_snap) / uuu_plot_cor
+NE_v_190 = abs(v_pred - vvv_snap) / vvv_plot_cor
+NE_mag_190 = abs(u_mag_pred - u_mag) / 0.5
+np.savetxt('4NE_mag_190_large_nonoverlap.csv', NE_mag_190, fmt='%.18f', delimiter=',', newline='\n')
+
+
+#########################
+npz_file = 'post_vec_000120.mat'
+with h5py.File(os.path.join(folder_path, npz_file), 'r') as data_temp:
+    y_temp = np.array(data_temp['ymesh']).flatten()[:, None]
+    x_temp = np.array(data_temp['xmesh']).flatten()[:, None]
+    u_temp = np.array(data_temp['u']).flatten()[:, None]
+    v_temp = np.array(data_temp['v']).flatten()[:, None]
+data_temp = np.hstack((x_temp, y_temp, u_temp, v_temp))
+data_temp = data_temp[~np.isnan(data_temp).any(axis=1)]
+print(f"处理文件: {npz_file}, 数据形状: {data_temp.shape}")  # 打印数据形状
+
+# 计算 y_f_max 和 yyy_snap
+xxx_snap = data_temp[:, 0][:, None]
+yyy_snap = data_temp[:, 1][:, None]
+uuu_snap = data_temp[:, 2][:, None]
+vvv_snap = data_temp[:, 3][:, None]
+
+# yyy_snap_max = max(yyy_snap)
+# yyy_snap = yyy_snap_max - yyy_snap
+# vvv_snap = -vvv_snap
+xxx_snap = [i + 0.0469760 for i in xxx_snap]
+yyy_snap = [i + 0.0118951 for i in yyy_snap]
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+u_mag = (uuu_snap ** 2 + vvv_snap ** 2) ** 0.5
+# 缩放
+xxx_snap = xxx_snap / L
+yyy_snap = yyy_snap / L
+
+# 计算 ttt_snap
+file_number = int(int(re.search(r'\d+', npz_file).group()))  # 从文件名中提取数字
+print(file_number)
+ttt_snap = 0.005 * file_number * (U / L)
+ttt_snap = np.full((len(xxx_snap), 1), ttt_snap)  # 创建相应形状的数组
+
+# Flatten arrays
+xxx_snap = np.array(xxx_snap).flatten()[:, None]
+yyy_snap = np.array(yyy_snap).flatten()[:, None]
+
+
+##################################################################################################
+idx_fn_time = np.where(fn_auto == file_number)[0]
+
+if len(idx_fn_time) > 0:
+    match_mask, n_overlap, n_total = verify_exact_overlap(
+        xxx_snap.flatten(), yyy_snap.flatten(), ttt_snap.flatten(),
+        np.asarray(x_net_auto).flatten()[idx_fn_time],
+        np.asarray(y_net_auto).flatten()[idx_fn_time],
+        np.asarray(t_net_auto).flatten()[idx_fn_time]
+    )
+    non_overlap_mask = ~match_mask
+    print(f"t={file_number}: mat total data number={n_total}, overlap={n_overlap}, non overlap={np.sum(non_overlap_mask)}")
+
+    xxx_overlap = xxx_snap[match_mask]
+    yyy_overlap = yyy_snap[match_mask]
+
+    xxx_snap = xxx_snap[non_overlap_mask]
+    yyy_snap = yyy_snap[non_overlap_mask]
+    uuu_snap = uuu_snap[non_overlap_mask]
+    vvv_snap = vvv_snap[non_overlap_mask]
+    u_mag = u_mag[non_overlap_mask]
+    ttt_snap = ttt_snap[non_overlap_mask]
+##################################################################################################
+
+# 预测
+u_pred, v_pred, p_pred = model.predict(xxx_snap, yyy_snap, ttt_snap)
+u_pred = u_pred * U
+v_pred = v_pred * U
+p_pred = p_pred * (1500 * (U ** 2))
+u_mag_pred = (u_pred ** 2 + v_pred ** 2) ** 0.5
+NE_u_120 = abs(u_pred - uuu_snap) / uuu_plot_cor
+NE_v_120 = abs(v_pred - vvv_snap) / vvv_plot_cor
+NE_mag_120 = abs(u_mag_pred - u_mag) / 0.5
+np.savetxt('4NE_mag_120_large_nonoverlap.csv', NE_mag_120, fmt='%.18f', delimiter=',', newline='\n')

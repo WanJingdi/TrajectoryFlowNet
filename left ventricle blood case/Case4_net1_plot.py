@@ -29,12 +29,15 @@ import matplotlib.animation as animation
 import scipy.stats as stats
 from matplotlib.patches import Polygon
 import sys
-
-
-os.environ['CUDA_VISIBLE_DEVICES']='1'
-np.random.seed(1547)
-torch.cuda.manual_seed_all(1234)
-torch.manual_seed(1234)
+os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+torch.use_deterministic_algorithms(True)
+SEED1 = 1547
+SEED2 = 1234
+os.environ['CUDA_VISIBLE_DEVICES'] = '0'
+random.seed(SEED1)
+np.random.seed(SEED1)
+torch.manual_seed(SEED2)
+torch.cuda.manual_seed_all(SEED2)
 device = torch.device('cuda')
 
 
@@ -88,7 +91,7 @@ class TrajectoryNSNet():
         self.lambda_1 = torch.tensor([0.0], requires_grad=True).to(device)
         self.lambda_1 = nn.Parameter(self.lambda_1)
 
-        self.net_1.load_state_dict(torch.load("suanli4net1nopretrain_all_aug_2000.pth"))
+        self.net_1.load_state_dict(torch.load("Case4_net1.pth"))
 
         self.optimizer = torch.optim.LBFGS(
             self.net_1.parameters(),
@@ -382,8 +385,8 @@ error_y = np.linalg.norm(y_test - y_pred, 2) / np.linalg.norm(y_test, 2)
 # error_v = np.linalg.norm(v_net - v_pred, 2) / np.linalg.norm(v_net, 2)
 # error_p = np.linalg.norm(p_net - p_pred, 2) / np.linalg.norm(p_net, 2)
 
-print('Error x: %e' % (error_x))
-print('Error y: %e' % (error_y))
+print('Error x: %.8f' % (error_x))
+print('Error y: %.8f' % (error_y))
 # print('Error u: %e' % (error_u))
 # print('Error v: %e' % (error_v))
 # print('Error p: %e' % (error_p))
@@ -394,8 +397,8 @@ y_pred_L = y_pred * L
 mae_x = np.mean(np.abs(x_test_L  - x_pred_L))
 mae_y = np.mean(np.abs(y_test_L - y_pred_L))
 
-print('Mean Absolute Error x: %e' % (mae_x))
-print('Mean Absolute Error y: %e' % (mae_y))
+print('Mean Absolute Error x: %.8f' % (mae_x))
+print('Mean Absolute Error y: %.8f' % (mae_y))
 
 x_test_pearsonr = x_test.flatten()
 y_test_pearsonr = y_test.flatten()
@@ -405,8 +408,8 @@ y_pred_pearsonr = y_pred.flatten()
 coefficient_x_test ,_= stats.pearsonr(x_test_pearsonr,x_pred_pearsonr)
 coefficient_y_test,_ = stats.pearsonr(y_test_pearsonr,y_pred_pearsonr)
 
-print('coefficient x: %e' % (coefficient_x_test))
-print('coefficient y: %e' % (coefficient_y_test))
+print('coefficient x: %.8f' % (coefficient_x_test))
+print('coefficient y: %.8f' % (coefficient_y_test))
 
 
 
@@ -484,7 +487,7 @@ plt.tick_params(axis='y', labelsize=5)  # 调整y轴刻度线字体大小
 # ax.set_ylim(0, 0.2)
 ax.set_aspect('equal')
 plt.rcParams['svg.fonttype'] = 'none'
-fig.savefig('4_all_particals_new'  + ".svg", bbox_inches='tight', dpi=600, pad_inches=0.1)
+fig.savefig('4_all_particals_new1'  + ".svg", bbox_inches='tight', dpi=600, pad_inches=0.1)
 plt.show()
 
 ############################################################
@@ -557,57 +560,65 @@ NT_y = split_to_columns(NE_y_test)
 
 time_stamps = NE_x[:, 0]
 
-diff_x = NE_x - NT_x
-norm_diff_x = nan_norm(diff_x,axis=1)
-norm_test_x = nan_norm(NT_x, axis=1)
+NE_x_data = NE_x[:, 1:]
+NE_y_data = NE_y[:, 1:]
+NT_x_data = NT_x[:, 1:]
+NT_y_data = NT_y[:, 1:]
+
+# 统计每行有效粒子数
+valid_mask = ~np.isnan(NE_x_data)
+n_particles = np.sum(valid_mask, axis=1).astype(int)
+
+# 验证有效掩码是否一致
+valid_mask_y = ~np.isnan(NE_y_data) & ~np.isnan(NT_y_data)
+if not np.array_equal(valid_mask, valid_mask_y):
+    raise ValueError("valid_mask 与 valid_mask_y 不匹配！有效粒子位置不一致，请检查输入数据")
+
+diff_x = NE_x_data - NT_x_data
+norm_diff_x = nan_norm(diff_x, axis=1)
+norm_test_x = nan_norm(NT_x_data, axis=1)
 relative_errors_x = norm_diff_x / norm_test_x
 relative_errors_x = relative_errors_x[:,None]
 
-diff_y = NE_y - NT_y
-norm_diff_y = nan_norm(diff_y,axis=1)
-norm_test_y = nan_norm(NT_y, axis=1)
+diff_y = NE_y_data - NT_y_data
+norm_diff_y = nan_norm(diff_y, axis=1)
+norm_test_y = nan_norm(NT_y_data, axis=1)
 relative_errors_y = norm_diff_y / norm_test_y
 relative_errors_y = relative_errors_y[:,None]
 
 
-NE_r = np.sqrt(NE_x**2 + NE_y**2)
-NT_r = np.sqrt(NT_x**2 + NT_y**2)
+NE_r_data = np.sqrt(NE_x_data**2 + NE_y_data**2)
+NT_r_data = np.sqrt(NT_x_data**2 + NT_y_data**2)
 
-diff_r = NE_r - NT_r
+diff_r = NE_r_data - NT_r_data
 norm_diff_r = nan_norm(diff_r, axis=1)
-norm_test_r = nan_norm(NT_r, axis=1)
+norm_test_r = nan_norm(NT_r_data, axis=1)
 relative_errors_r = (norm_diff_r / norm_test_r)[:, None]
-
-relative_errors_xy = np.hstack([time_stamps[:, None], relative_errors_x,relative_errors_y, relative_errors_r])
-np.savetxt('Case4l2trajectory_large.csv', relative_errors_xy, fmt='%.18f', delimiter=',', newline='\n')
-
-pearson_r_x = np.zeros(NE_x.shape[0])
-pearson_r_y = np.zeros(NE_y.shape[0])
-pearson_r_r = np.zeros(NE_r.shape[0])
-
-for i in range(NE_x.shape[0]):
-    # 过滤掉NaN值
-    valid_mask_x = ~np.isnan(NE_x[i]) & ~np.isnan(NT_x[i])
-    valid_NE_x = NE_x[i][valid_mask_x]
-    valid_NT_x = NT_x[i][valid_mask_x]
-
-    valid_mask_y = ~np.isnan(NE_y[i]) & ~np.isnan(NT_y[i])
-    valid_NE_y = NE_y[i][valid_mask_y]
-    valid_NT_y = NT_y[i][valid_mask_y]
-
-    valid_mask_r = ~np.isnan(NE_r[i]) & ~np.isnan(NT_r[i])
-    valid_NE_r = NE_r[i][valid_mask_r]
-    valid_NT_r = NT_r[i][valid_mask_r]
+# print(max(relative_errors_y.flatten()))
+relative_errors_xy = np.hstack([time_stamps[:, None], relative_errors_x,relative_errors_y, relative_errors_r, n_particles[:, None]])
+np.savetxt('Case4l2trajectory_large_new.csv', relative_errors_xy, fmt='%.18f', delimiter=',', newline='\n')
 
 
-    pearson_r_x[i], _ = stats.pearsonr(valid_NE_x, valid_NT_x)
-    pearson_r_y[i], _ = stats.pearsonr(valid_NE_y, valid_NT_y)
-    pearson_r_r[i], _ = stats.pearsonr(valid_NE_r, valid_NT_r)
+num_rows = NE_x_data.shape[0]
+pearson_r_x = np.full(num_rows, np.nan)
+pearson_r_y = np.full(num_rows, np.nan)
+pearson_r_r = np.full(num_rows, np.nan)
+
+
+for i in range(num_rows):
+    # 仅当有效数据>=2时才计算皮尔森相关性，否则保持NaN
+    if n_particles[i] < 2:
+        continue
+
+    vm = valid_mask[i]
+    pearson_r_x[i], _ = stats.pearsonr(NE_x_data[i, vm], NT_x_data[i, vm])
+    pearson_r_y[i], _ = stats.pearsonr(NE_y_data[i, vm], NT_y_data[i, vm])
+    pearson_r_r[i], _ = stats.pearsonr(NE_r_data[i, vm], NT_r_data[i, vm])
 
 
 # 组合并保存结果
-pearson_r_xy = np.hstack([time_stamps[:, None], pearson_r_x[:, None], pearson_r_y[:, None], pearson_r_r[:, None]])
-np.savetxt('Case4_pearson_r_values_large.csv', pearson_r_xy,
+pearson_r_xy = np.hstack([time_stamps[:, None], pearson_r_x[:, None], pearson_r_y[:, None], pearson_r_r[:, None], n_particles[:, None]])
+np.savetxt('Case4_pearson_r_values_large_new.csv', pearson_r_xy,
            fmt='%.18f', delimiter=',', newline='\n',
            comments='')
 

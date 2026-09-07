@@ -28,10 +28,15 @@ from matplotlib.patches import Polygon
 import scipy.stats as stats
 import sys
 
-os.environ['CUDA_VISIBLE_DEVICES']='1'
-np.random.seed(1234)
-torch.cuda.manual_seed_all(1234)
-torch.manual_seed(1234)
+os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+torch.use_deterministic_algorithms(True)
+
+os.environ['CUDA_VISIBLE_DEVICES']='0'
+SEED = 1234
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+torch.cuda.manual_seed_all(SEED)
 device = torch.device('cuda')
 
 # 自定义第一个神经网络
@@ -80,7 +85,7 @@ class TrajectoryNSNet():
         self.net_1 = Net1(layers_1).to(device)
 
 
-        self.net_1.load_state_dict(torch.load("suanli1nopretrainnet1.pth"))
+        self.net_1.load_state_dict(torch.load("Case1_net1_816.pth"))
 
         self.optimizer = torch.optim.LBFGS(
             self.net_1.parameters(),
@@ -203,11 +208,8 @@ def input_mapping(x, B):
 
 np.set_printoptions(precision=20)
 
-B_gauss_1 = np.random.randn(50, 4)
-B_gauss_1 = B_gauss_1 * 0.1
-B_gauss_2 = np.random.randn(50, 3)
-B_gauss_2 = B_gauss_2 * 0.1
-
+B_gauss_1 = np.load('Case1B1.npy')
+B_gauss_2 = np.load('Case1B2.npy')
 
 layers_1 = [50 * 2, 40, 40, 40, 40, 2]
 layers_2 = [50 * 2, 60, 60, 60, 60, 60, 60, 2]
@@ -222,6 +224,9 @@ t_test = test_data[:, 5:6]
 u_test = test_data[:, 6:7]
 v_test = test_data[:, 7:8]
 p_test = test_data[:, 8:9]
+
+
+
 
 L=0.998858511
 U=0.969542086
@@ -253,8 +258,8 @@ error_y = np.linalg.norm(y_test - y_pred, 2) / np.linalg.norm(y_test, 2)
 # error_v = np.linalg.norm(v_net - v_pred, 2) / np.linalg.norm(v_net, 2)
 # error_p = np.linalg.norm(p_net - p_pred, 2) / np.linalg.norm(p_net, 2)
 
-print('Error x: %e' % (error_x))
-print('Error y: %e' % (error_y))
+print('Error x: %.8f' % (error_x))
+print('Error y: %.8f' % (error_y))
 
 
 x_test_L = x_test * L
@@ -264,8 +269,8 @@ y_pred_L = y_pred * L
 mae_x = np.mean(np.abs(x_test_L  - x_pred_L))
 mae_y = np.mean(np.abs(y_test_L - y_pred_L))
 
-print('Mean Absolute Error x: %e' % (mae_x))
-print('Mean Absolute Error y: %e' % (mae_y))
+print('Mean Absolute Error x: %.8f' % (mae_x))
+print('Mean Absolute Error y: %.8f' % (mae_y))
 # print('Error u: %e' % (error_u))
 # print('Error v: %e' % (error_v))
 # print('Error p: %e' % (error_p))
@@ -277,8 +282,8 @@ y_pred_pearsonr = y_pred.flatten()
 coefficient_x_test ,_= stats.pearsonr(x_test_pearsonr,x_pred_pearsonr)
 coefficient_y_test,_ = stats.pearsonr(y_test_pearsonr,y_pred_pearsonr)
 
-print('coefficient x: %e' % (coefficient_x_test))
-print('coefficient y: %e' % (coefficient_y_test))
+print('coefficient x: %.8f' % (coefficient_x_test))
+print('coefficient y: %.8f' % (coefficient_y_test))
 ############训练集############
 index_plot = np.cumsum(delta_index)
 index_plot = np.append(0, index_plot)
@@ -293,7 +298,8 @@ plt.tick_params(direction='in')
 #     plt.plot(x_test[ini:ini + delta_index[i]], y_test[ini:ini + delta_index[i]],
 #              color='red', alpha=0.7, label='Truth', linestyle='--')
 #     ini = ini + delta_index[i]
-plot_test_index = np.random.choice(100, 100, replace=False)
+np.random.seed(2002)
+plot_test_index = np.random.choice(100, 10, replace=False)
 for i in range(int(len(plot_test_index))):
 
     j=plot_test_index[i]
